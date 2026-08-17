@@ -1,8 +1,6 @@
 {
-  "name": "dsh-flake-npm-lock",
-  "version": "1.0.0",
+  "name": "dsh-flake-npm-closure",
   "private": true,
-  "description": "Pinned npm closure of @deepseek-ai/dsh for the Nix flake (see repo root AGENTS.md)",
   "dependencies": {
     "@deepseek-ai/dsh": "0.1.0-rc.6"
   }

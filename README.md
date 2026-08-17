@@ -28,7 +28,7 @@ dsh web
 
 ## 关键特性
 
-- **可复现**: npm 闭包由 `npm/package-lock.json` 锁定 (588 包), 经 fixed-output derivation 校验哈希后进入 nix store.
+- **可复现**: npm 闭包由 fixed-output derivation 的哈希整体锁定 (lockless — 仓库不维护巨型 lockfile, semver 解析快照即哈希的输入).
 - **沙箱内原生编译**: 闭包中唯一需要源码编译的 `node-pty` 在 nix 沙箱内用 nixpkgs 工具链构建; `landlock-run` 沙箱二进制为上游分发的静态 musl 可执行文件, 无需处理.
 - **开箱即用**: wrapper 以 `node --expose-internals` 启动 (cordis loader 的 HMR 服务需要), 并把 `node`/`pnpm` 加入 PATH (`dsh plugin` 子命令需要 pnpm).
 
