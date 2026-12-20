@@ -19,12 +19,12 @@
 #   hash. 缓解: 把 FOD 推到自建 binary cache, 或接受偶发刷新.
 #
 # 契约:
-# - 输入: npmDir (flake 内 ./npm 目录), pname/version (用于命名), cpu
-#   (目标架构: x64 / arm64 — npm install 用 --os/--cpu 显式过滤 optional
-#   平台包, 使闭包内容不依赖构建主机架构)
+# - 输入: npmDir (flake 内 ./npm 目录), pname/version (用于命名), os/cpu
+#   (目标平台: linux / darwin, x64 / arm64 — npm install 用 --os/--cpu 显式
+#   过滤 optional 平台包, 使闭包内容不依赖构建主机平台)
 # - 输出: $out/node_modules — 由 outputHash 校验的确定性闭包
 # - 更新流程: 改 npm/package.json 的版本 pin → 置空 default.nix 中对应
-#   cpu 的 hash → 构建报 got: sha256-xxx → 回填; per-cpu 各一个 hash
+#   平台的 hash → 构建报 got: sha256-xxx → 回填; 每个 os-cpu 各一个 hash
 {
   lib,
   stdenv,
@@ -34,11 +34,12 @@
   pname,
   version,
   npmDir,
+  os,
   cpu,
   hash,
 }:
 stdenv.mkDerivation {
-  name = "${pname}-${version}-npm-closure";
+  name = "${pname}-${version}-${os}-${cpu}-npm-closure";
 
   src = npmDir;
 
@@ -58,9 +59,9 @@ stdenv.mkDerivation {
     export npm_config_progress=false
 
     # --os/--cpu: optional 平台包 (landlock-run/koffi/sharp 等) 按目标架构
-    # 过滤, 而非按构建主机 — 同一份 pin 在不同 cpu 参数下产出不同的确定性闭包.
+    # 过滤, 而非按构建主机 — 同一份 pin 在不同 os/cpu 参数下产出不同的确定性闭包.
     npm install --ignore-scripts --loglevel=error \
-      --os=linux --cpu=${cpu}
+      --os=${os} --cpu=${cpu}
 
     runHook postBuild
   '';

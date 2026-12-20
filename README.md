@@ -17,7 +17,7 @@ nix profile install .    # 本地路径; push 到自己的 git 服务器后可�
 dsh web
 ```
 
-支持平台: `x86_64-linux`, `aarch64-linux`.
+支持平台: `x86_64-linux`, `aarch64-linux`, `aarch64-darwin`.
 
 ## 提供什么
 
@@ -29,7 +29,7 @@ dsh web
 ## 关键特性
 
 - **可复现**: npm 闭包由 fixed-output derivation 的哈希整体锁定 (lockless — 仓库不维护巨型 lockfile, semver 解析快照即哈希的输入).
-- **沙箱内原生编译**: 闭包中唯一需要源码编译的 `node-pty` 在 nix 沙箱内用 nixpkgs 工具链构建; `landlock-run` 沙箱二进制为上游分发的静态 musl 可执行文件, 无需处理.
+- **沙箱内原生编译**: 闭包中唯一需要源码编译的 `node-pty` 在 nix 沙箱内用 nixpkgs 工具链构建 (macOS 上另编译 `spawn-helper`); Linux 的 `landlock-run` 沙箱二进制为上游分发的静态 musl 可执行文件, 无需处理; macOS 使用系统自带的 seatbelt (`/usr/bin/sandbox-exec`).
 - **开箱即用**: wrapper 以 `node --expose-internals` 启动 (cordis loader 的 HMR 服务需要), 并把 `node`/`pnpm` 加入 PATH (`dsh plugin` 子命令需要 pnpm).
 
 ## 常见问题

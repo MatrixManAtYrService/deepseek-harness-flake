@@ -4,18 +4,25 @@
 #   1. npm 闭包 (closure 参数, 由 npm-closure.nix 产出的 FOD) — 所有纯 JS
 #      依赖 + 预编译平台二进制 (landlock-run 静态 musl 二进制 等)
 #   2. node-pty 现场编译 — npm 闭包里唯一需要源码编译的原生 addon
-#      (npm 的 Linux 发布不带 prebuilt; Linux 只需 pty.node, spawn-helper
-#      是 macOS-only 的 gyp target)
+#      (统一用 nixpkgs 工具链从源码编译, 不依赖 npm 包内的 prebuilt;
+#      Linux 只需 pty.node, macOS 另需 spawn-helper — 均在 build/Release,
+#      node-pty 的 loader 优先于 prebuilds/ 加载)
 #   3. bin wrapper — `node --expose-internals` 启动: cordis loader 的 HMR
 #      服务需要访问 Node 内部模块加载器, node-addon-require-builtin 的预编译
 #      addon 在当前 node 22/24 上不可用, --expose-internals 是上游代码中
 #      显式支持的第一条通道 (vendor/loader/src/internal.ts)
+#   4. dsh-app-boot 补丁 — 0.3.x 的 profile 解析 (internalModules) 只走
+#      node-addon-require-builtin, 没有 --expose-internals 回退; 该 addon 的
+#      getter 特征匹配在 nixpkgs 的 node 上失败 ("no-getter"). 在构建期补上与
+#      cordis-plugin-loader 相同的 --expose-internals 优先通道
 #
 # 契约:
 # - 运行时依赖闭包 = npm 闭包 + nodejs + landlock 静态二进制 (无动态链接)
+# - macOS: 沙箱走系统的 seatbelt (`/usr/bin/sandbox-exec`, 按 PATH 查找),
+#   wrapper 以 --suffix 兜底追加 /usr/bin; landlock 二进制在 darwin 闭包中不存在
 # - dsh 运行时经 $DSH_HOME (默认 ~/.dsh) 读写 profile — 用户数据, 不进 store
 # - koffi 的 install 脚本被跳过是安全的: dsh 中 koffi 仅被 win32 代码路径
-#   引用, Linux 上是死代码
+#   引用, Linux/macOS 上是死代码
 {
   lib,
   stdenv,
@@ -69,9 +76,25 @@ stdenv.mkDerivation {
     node scripts/prebuild.js || true
     node "${nodeGyp}" rebuild --nodedir="${nodejs}"
 
-    # Linux 产物: build/Release/pty.node (spawn-helper 是 macOS-only)
+    # 产物: build/Release/pty.node; macOS 另有 build/Release/spawn-helper
+    # (unixTerminal.js 以 pty.node 所在目录查找 spawn-helper)
     test -f build/Release/pty.node \
       || { echo "ERROR: node-pty pty.node was not built"; exit 1; }
+  ''
+  + lib.optionalString stdenv.hostPlatform.isDarwin ''
+    test -x build/Release/spawn-helper \
+      || { echo "ERROR: node-pty spawn-helper was not built"; exit 1; }
+  ''
+  + ''
+
+    # ── 3. dsh-app-boot: 为 internalModules 补 --expose-internals 通道 ────
+    # (--replace-fail: 上游改写这段时构建报错, 提醒复核补丁是否仍需要)
+    cd "$out/lib/dsh/node_modules/@deepseek-ai/dsh-app-boot/lib"
+    for f in index.js worker/profile-resolution-bootstrap.js; do
+      substituteInPlace "$f" --replace-fail \
+        'const addon = createRequire(import.meta.url)("node-addon-require-builtin");' \
+        'const addon = process.execArgv.includes("--expose-internals") ? { requireBuiltin: createRequire(import.meta.url) } : createRequire(import.meta.url)("node-addon-require-builtin");'
+    done
 
     runHook postBuild
   '';
@@ -91,7 +114,8 @@ stdenv.mkDerivation {
           nodejs
           pnpm
         ]
-      }"
+      }" \
+      ${lib.optionalString stdenv.hostPlatform.isDarwin ''--suffix PATH : /usr/bin''}
 
     runHook postInstall
   '';
@@ -99,15 +123,19 @@ stdenv.mkDerivation {
   # 闭包主体是 JS/JSON; strip 对其无意义且耗时
   dontStrip = true;
 
+  # 单独构建闭包以刷新 hash: nix build .#dsh.closure
+  passthru = { inherit closure; };
+
   meta = {
     description = "DeepSeek Harness (dsh) — agent harness by DeepSeek AI (npm release packaging)";
     homepage = "https://github.com/deepseek-ai/deepseek-harness";
     license = lib.licenses.mit;
     mainProgram = "dsh";
-    # landlock 预编译二进制只覆盖这两个平台; node-pty/其余 JS 无平台约束
+    # Linux: landlock 预编译二进制只覆盖 x64/arm64; macOS: 系统 seatbelt
     platforms = [
       "x86_64-linux"
       "aarch64-linux"
+      "aarch64-darwin"
     ];
   };
 }
